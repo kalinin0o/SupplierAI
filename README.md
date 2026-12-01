@@ -135,7 +135,8 @@ docker compose down
 
 ### Результаты поиска
 
-<!-- Будущее изображение: ![Результаты поиска SupplierAI](docs/screenshots/search-results.png) -->
+<img width="1444" height="1269" alt="image" src="https://github.com/user-attachments/assets/169d15ef-df50-4cb0-ba4e-5a1c3e3b0460" />
+
 
 ### Условия сотрудничества
 
