@@ -5,6 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from app.integrations.two_gis import TwoGISError
+from sqlalchemy.exc import SQLAlchemyError
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +18,12 @@ def error_response(request: Request, status: int, code: str, message: str, heade
 
 
 def register_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(SQLAlchemyError)
+    async def database_error(request: Request, exc: SQLAlchemyError):
+        logger.error("database_error", extra={"request_id": getattr(request.state, "request_id", None),
+                                              "error_type": type(exc).__name__})
+        return error_response(request, 503, "database_unavailable", "Не удалось загрузить или сохранить заметки. Повторите позже.")
+
     @app.exception_handler(TwoGISError)
     async def two_gis_error(request: Request, exc: TwoGISError):
         headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None

@@ -54,5 +54,5 @@ def create_app(settings: Settings | None = None) -> CORSMiddleware:
 
     # Wrap the entire app so error responses also receive CORS headers.
     return CORSMiddleware(app, allow_origins=settings.cors_origins,
-                          allow_methods=["GET"], allow_headers=["Content-Type"],
+                          allow_methods=["GET", "PUT"], allow_headers=["Content-Type"],
                           expose_headers=["X-Request-ID"])

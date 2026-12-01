@@ -1,5 +1,6 @@
 import { Anchor, Badge, Group, Paper, Stack, Text, Title } from '@mantine/core';
 import type { Supplier } from './api';
+import SupplierNotes from './SupplierNotes';
 
 function safeWebLink(value: string | null): string | undefined {
   if (!value) return undefined;
@@ -29,6 +30,7 @@ export default function SupplierCard({ supplier }: { supplier: Supplier }) {
       </details>
       <Text size="xs" c="dimmed">Оценка отражает соответствие запросу и полноту карточки, а не надёжность компании. Наличие товаров и условия закупки уточняйте напрямую.</Text>
       {source && <Anchor href={source} target="_blank" rel="noopener noreferrer" size="sm">Открыть в 2ГИС ↗</Anchor>}
+      <SupplierNotes key={supplier.source_id} supplierId={supplier.source_id} />
     </Stack>
   </Paper>;
 }

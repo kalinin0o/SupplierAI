@@ -5,8 +5,10 @@ from fastapi import APIRouter, Depends, Query, Request
 from app.schemas.health import HealthResponse
 from app.schemas.supplier import Category, SupplierSearchResponse
 from app.services.supplier import SupplierService
+from app.api.supplier_notes import router as notes_router
 
 router = APIRouter(prefix="/api/v1")
+router.include_router(notes_router)
 
 
 @router.get("/health", response_model=HealthResponse, tags=["health"])
