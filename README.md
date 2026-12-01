@@ -131,7 +131,8 @@ docker compose down
 
 ### Главная страница
 
-<!-- Будущее изображение: ![Главная страница SupplierAI](docs/screenshots/home.png) -->
+<img width="1340" height="1170" alt="image" src="https://github.com/user-attachments/assets/8199a313-5d4e-4118-a0c8-dbbab1d7c461" />
+
 
 ### Результаты поиска
 
