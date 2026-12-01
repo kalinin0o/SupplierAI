@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, PostgresDsn, field_validator
+from pydantic import Field, PostgresDsn, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     database_url: PostgresDsn = Field(repr=False)
     cors_origins: list[str] = ["http://localhost:5173"]
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    two_gis_api_key: SecretStr = Field(default=SecretStr(""), validation_alias="2GIS_API_KEY", repr=False)
+    two_gis_timeout: float = Field(default=8, gt=0, le=8)
+    supplier_result_limit: int = Field(default=20, ge=1, le=30)
 
     @field_validator("database_url")
     @classmethod

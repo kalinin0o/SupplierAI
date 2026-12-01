@@ -18,10 +18,23 @@ services:
   backend:
     build: ./backend
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-supplierai}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-supplierai}
-      CORS_ORIGINS: '${CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173"]}'
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log"]
+      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-supplierai}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-supplierai}
+      - 'CORS_ORIGINS=${CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173"]}'
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      # Numeric-leading names cannot use Compose ${...} interpolation; pass through directly.
+      - 2GIS_API_KEY
+      - TWO_GIS_TIMEOUT=${TWO_GIS_TIMEOUT:-8}
+      - SUPPLIER_RESULT_LIMIT=${SUPPLIER_RESULT_LIMIT:-20}
+    # POSIX sh drops numeric-leading env names such as 2GIS_API_KEY; Python preserves them.
+    command:
+      - python
+      - -c
+      - |
+        import os
+        from alembic import command
+        from alembic.config import Config
+        command.upgrade(Config("alembic.ini"), "head")
+        os.execvp("uvicorn", ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"])
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     depends_on:

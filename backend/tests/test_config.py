@@ -15,6 +15,15 @@ def test_environment_loading(monkeypatch):
     assert "test:test" not in repr(settings)
 
 
+def test_two_gis_key_alias_and_redacted_serialization(monkeypatch):
+    monkeypatch.setenv("2GIS_API_KEY", "test-2gis-secret-not-real")
+    settings = Settings(_env_file=None, database_url="postgresql+asyncpg://test:test@localhost/test")
+    assert settings.two_gis_api_key.get_secret_value() == "test-2gis-secret-not-real"
+    assert "test-2gis-secret-not-real" not in repr(settings)
+    assert "test-2gis-secret-not-real" not in settings.model_dump_json()
+    assert not hasattr(settings, "overpass_url")
+
+
 @pytest.mark.parametrize("origin", ["*", "https://*.example", "https://example/path", "file://example"])
 def test_cors_rejects_non_origins(origin):
     with pytest.raises(ValidationError):

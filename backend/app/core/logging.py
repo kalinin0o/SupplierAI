@@ -23,3 +23,8 @@ def configure_logging(level: str) -> None:
     handler.setFormatter(JsonFormatter())
     logging.basicConfig(level=level, handlers=[handler], force=True)
     logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
+    # 2GIS authenticates using a query parameter. HTTP client logs must never expose URLs.
+    for namespace in ("httpx", "httpcore"):
+        client_logger = logging.getLogger(namespace)
+        client_logger.handlers = [logging.NullHandler()]
+        client_logger.propagate = False

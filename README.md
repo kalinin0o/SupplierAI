@@ -1,21 +1,58 @@
 # SupplierAI
 
-Фундамент AI-сервиса поиска и сравнения поставщиков продуктов питания для HoReCa: ресторанов, кафе и отелей. Этап 1 подготавливает приложение к реальным источникам и валидируемому AI-извлечению, но ещё не выполняет поиск.
+MVP поиска оптовых продуктовых магазинов Москвы по официальному **2GIS Places API v3.0**. React + Mantine, FastAPI + httpx.AsyncClient; стек и существующий Docker Compose сохранены. Нет LLM, импорта прайсов, скрейпинга или фиктивных организаций.
 
 ## Реализовано
 
-- FastAPI `/api/v1/health`, OpenAPI `/docs`, конфигурация pydantic-settings, явные CORS origins, единый формат ошибок и JSON-логи с request ID.
-- Async SQLAlchemy 2.0 / asyncpg, управление жизненным циклом engine, dependency сессии, Alembic и пустая начальная миграция `0001`. Доменная схема пока не определена; миграция создаёт только учёт версии Alembic.
-- Адаптивный React + TypeScript + Vite интерфейс с Mantine: форма запроса, честный empty state, проверка backend с таймаутом и повтором. Поля не отправляются и не сохраняются; поиск отключён.
-- Compose: PostgreSQL 16 с healthcheck и постоянным volume, backend с миграцией перед стартом, frontend с nginx и same-origin `/api` proxy. Порты опубликованы только на localhost.
-- Тесты health, конфигурации, CORS и опциональный read-only smoke test PostgreSQL.
+- `GET /api/v1/suppliers/search?category=meat&city=Москва`: `meat`, `dairy`, `produce`, `grocery`; другой город отклоняется до обращения к источнику.
+- Поиск оптовых/мелкооптовых продуктовых точек, продуктовых баз и гипермаркетов — кандидатов для закупки. Гипермаркет не считается автоматически оптовым: условия нужно уточнять.
+- Карточки с адресом, исходными рубриками, подтверждаемым типом торговли, доступными телефоном/сайтом, ссылкой «Открыть в 2ГИС» и объяснением соответствия.
+- Сохранён дизайн и форма; добавлены состояния загрузки, отсутствия результатов и ошибок, сортировка по соответствию.
+- Слой PostgreSQL/Alembic сохранён, но поиск не читает и не записывает каталог в БД. Новых миграций нет.
+- Автотесты используют mock HTTP; реальный smoke check запускается отдельно и расходует квоту ключа.
+
+## Источник и ограничения
+
+Endpoint: `https://catalog.api.2gis.com/3.0/items`; фиксированные `city_id=4504222397630173`, `type=branch`, `page=1`, `page_size=10`. Используются `items.rubrics`, `items.full_address_name`, `items.contact_groups`. Контакты требуют дополнительных разрешений ключа и могут отсутствовать даже в успешном ответе.
+
+Начальные фразы: «продукты оптом», «оптовый продуктовый магазин», «продуктовая база». Категория уточняет первые две фразы; последняя — общий поиск базы. Категория запроса не является утверждением об ассортименте. Обычная розничная продуктовая точка не принимается только на основании поисковой фразы: нужны признаки опта/базы в названии/рубриках либо подтверждённая рубрика «Гипермаркеты».
+
+На поиск — **не больше трёх HTTP-запросов**, без пагинации и автоматических повторов 429/5xx. При достаточном числе результатов поиск заканчивается раньше. Если запрос закрытых контактов отклонён с 403, допускается одна попытка текущей фразы без контактов, внутри того же бюджета; второй отказ возвращает ошибку доступа. Последующие запросы процесса не запрашивают отклонённые поля. На процесс допускается один поиск одновременно и один старт за две секунды. HTTP timeout — 8 секунд, общий поиск — до 26 секунд, ответ источника — до 2 МБ.
+
+Текущий ключ при живой проверке разрешил `page_size` только от 1 до 10, хотя общий справочник API описывает максимум 50. Поэтому MVP использует 10: до 30 исходных записей на поиск. Выдача — до 20 уникальных карточек по умолчанию (`SUPPLIER_RESULT_LIMIT`, максимум 30). `total` — число показанных магазинов, не размер каталога Москвы; при ограничениях или частичном результате возвращаются `truncated` и `warnings`.
+
+Ошибки проверяются и по HTTP status, и по `meta.code`: 2ГИС может вернуть HTTP 200 с ошибкой внутри JSON. Обрабатываются отсутствие/отказ ключа, квота 429 с Retry-After, timeout, 5xx и некорректные данные. Только `meta.code=404` с `itemNotFound` означает пустой успешный поиск. При ошибке дополнительного запроса уже полученные карточки могут быть показаны как явно частичная выдача.
+
+Дубли удаляются **только по ID филиала 2ГИС** (`source_id`). Разные ID сохраняются даже при совпадающем названии, бренде, адресе или телефоне. Карточка открывается по `https://2gis.ru/moscow/firm/{id}`.
+
+## Данные и оценка
+
+В ответе остаются `name`, `category` (параметр поиска), `city`, nullable `phone`/`website`/`address`, `source_url`, `relevance_score`, `relevance_reasons`. Добавлены `source_id`, `source_categories` (исходные рубрики), `store_type` (если есть основание) и `category_match`: `rubric`, `name`, `unconfirmed`.
+
+Оценка — соответствие запросу и полнота карточки, **не надёжность, рейтинг компании или наличие товаров**:
+
+- 55 — оптовый формат/база в рубриках; иначе 45 — в названии; иначе 35 — рубрика «Гипермаркеты», оптовые условия неизвестны.
+- 30 — категория упоминается в рубриках; иначе 15 — в названии; иначе 0 и явное предупреждение о неподтверждённом ассортименте.
+- По 5 — предоставленные API телефон, сайт и адрес. Максимум — 100.
+
+Цена, наличие товаров, доставка, сертификаты и MOQ не выводятся из названия, рубрик или бренда. Совместимые поля `price`, `min_order_quantity`, `certificates`, `delivery` возвращаются как null; интерфейс не выдумывает их. Отсутствие телефона/сайта обозначено «Не предоставлен API 2ГИС», а не как отсутствие контактов у компании.
+
+**Лицензия:** каталог не сохраняется в PostgreSQL, файлах или кэше между запросами. Есть только обработка ответа и отображение текущей выдачи. До добавления хранения, выгрузок или кэширования нужно проверить договор и условия лицензии 2ГИС.
+
+## Настройка ключа
+
+Добавьте в локальный `.env` реальный `2GIS_API_KEY` с доступом к Places API. Ключ не включён в `.env.example`, не передаётся во frontend/VITE и не используется как build argument. Backend хранит его как SecretStr; HTTP-логи httpx/httpcore подавлены, сырые сообщения ошибок источника не пересылаются клиенту.
+
+Не публикуйте `.env`, вывод `docker compose config`, Docker inspect или отладочные дампы окружения — они могут содержать ключ. В Compose используется прямой passthrough `- 2GIS_API_KEY`: `${2GIS_API_KEY}` не поддерживается интерполяцией Compose из-за цифры в начале имени.
+
+Стартовая команда backend запускается через Python, выполняет `alembic upgrade head` и заменяет процесс на Uvicorn. Обёртка `sh -c` не используется: POSIX shell удаляет переменные окружения, начинающиеся с цифры, включая `2GIS_API_KEY`.
 
 ## Запуск через Docker
 
 Нужны Docker Engine / Docker Desktop и Docker Compose v2.
 
 ```powershell
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 docker compose up --build
 ```
 
@@ -40,7 +77,7 @@ docker compose exec backend alembic revision --autogenerate -m "describe schema 
 Нужны Python 3.11+ и Node.js 22.12+ с npm. Команды ниже для PowerShell из корня проекта.
 
 ```powershell
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 docker compose up -d postgres
 py -m venv backend/.venv
 backend/.venv/Scripts/Activate.ps1
@@ -64,13 +101,18 @@ Vite проксирует `/api` на `127.0.0.1:8000`. `VITE_API_BASE_URL` по
 
 ```powershell
 # Активируйте backend/.venv, затем из корня:
-python -m pytest backend/tests
+python -m pytest -c backend/pyproject.toml backend/tests
 # Опционально: отдельная тестовая БД, без внешних API и без изменения данных:
 $env:TEST_DATABASE_URL = 'postgresql+asyncpg://user:password@localhost:5432/supplierai_test'
 python -m pytest backend/tests/test_database.py
 cd frontend
 npm run typecheck
 npm run build
+# Браузерные тесты, mock HTTP; Chromium устанавливается один раз:
+npx playwright install chromium
+npm run test:e2e
+# На Windows можно использовать установленный Edge:
+# $env:PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 ```
 
 Проверки в контейнерах:
@@ -82,9 +124,20 @@ docker compose exec -e TEST_DATABASE_URL=postgresql+asyncpg://supplierai:local-d
 
 Последняя команда — read-only `SELECT 1` для локального smoke test; подставьте свои credentials. Для дальнейших интеграционных тестов создавайте отдельную тестовую БД. Без TEST_DATABASE_URL тест подключения пропускается. Backend-образ включает test-зависимости для проверки MVP; позже стоит выделить отдельный test target.
 
+Отдельная живая проверка: до трёх запросов в общем бюджете, до пяти карточек, без фиктивной подмены ответа:
+
+```powershell
+# Из корня, с активным backend/.venv:
+python backend/scripts/check_two_gis.py --category grocery
+# Или после Docker-сборки:
+docker compose exec backend python scripts/check_two_gis.py --category grocery
+```
+
+При недоступности источника команда выводит код/сообщение ошибки и завершается с ненулевым кодом. Автоматический pytest не обращается к 2ГИС и не расходует квоту.
+
 ## Архитектура и структура
 
-Модульный монолит. Поток будущего запроса: API → services → integrations / persistence. Pydantic проверяет границы данных; сервисы отвечают за use cases, integrations — за внешние системы. На этапе 1 будущие компоненты обозначены модулями без спекулятивных интерфейсов.
+Модульный монолит. API → SupplierService → TwoGISAdapter → 2GIS Places API. HTTP-клиент создаётся на lifespan FastAPI и закрывается при остановке. Adapter отвечает за ограниченный запрос, валидацию и ошибки; service — за отбор организаций, дедупликацию и прозрачную оценку; React — за форму и представление результатов. Слой БД остаётся фундаментом, поиск его не использует.
 
 ```text
 backend/
@@ -94,10 +147,11 @@ backend/
     db/            Base, engine, session dependency
     models/        будущие ORM-модели
     schemas/       контракты API
-    services/      будущие SupplierService / RankingService
-    integrations/  будущие SearchProvider / LLMProvider
+    services/      SupplierService: фильтрация, дедупликация, оценка
+    integrations/  TwoGISAdapter
   alembic/         окружение и миграции
   tests/
+  scripts/         явная живая проверка 2ГИС
   Dockerfile
   pyproject.toml
 frontend/
@@ -113,6 +167,18 @@ AGENTS.md
 
 ## Следующий этап
 
-Определить схему поставщика и provenance источников, контракт поискового запроса и один реальный источник данных. Затем реализовать SearchProvider, валидацию и нормализацию внешних данных, SupplierService и хранение с миграциями. LLM-извлечение и объяснимое сравнение добавлять после определения контрактов и тестовых наборов. Поиск, scraping, LLM, ranking и авторизация сейчас не реализованы.
+Проверять качество отбора на реальных результатах Москвы и уточнять правила категорий по обратной связи. Любое расширение источников, городов, хранения, LLM или импорта — отдельный этап; сейчас это вне scope.
 
 Рекомендации реализации сверены с официальными руководствами [SQLAlchemy asyncio](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html) и [Mantine + Vite](https://mantine.dev/guides/vite/).
+Справка источника: [2GIS Places API v3.0](https://docs.2gis.com/en/api/search/places/reference/3.0/items), [контакты и дополнительные поля](https://docs.2gis.com/en/api/search/places/examples/additional), [ошибки meta.code](https://docs.2gis.com/en/api/search/places/troubleshooting).
+
+## Файлы перехода на 2ГИС
+
+- Backend: `backend/app/integrations/two_gis.py`, `backend/app/services/supplier.py`, `backend/app/schemas/supplier.py`, `backend/app/api/router.py`, `backend/app/main.py`.
+- Конфигурация и безопасность: `backend/app/core/config.py`, `backend/app/core/errors.py`, `backend/app/core/logging.py`, `docker-compose.yml`, `.env.example`.
+- Интерфейс: `frontend/src/App.tsx`, `frontend/src/SupplierCard.tsx`, `frontend/src/api.ts`. Существующие CSS и форма сохранены.
+- Проверки: `backend/scripts/check_two_gis.py`, `backend/tests/test_supplier_search.py`, `backend/tests/test_config.py`, `frontend/tests/search.spec.ts`.
+- Документация: `README.md`, `AGENTS.md`.
+- Удалены из приложения: `backend/app/integrations/overpass.py`, `backend/scripts/check_overpass.py` и настройки Overpass. Пользовательский отдельный `test.py` оставлен без изменений.
+
+Проверка перехода: 64 backend-теста, 3 браузерных mock HTTP теста, TypeScript typecheck, production build и Docker Compose. Живой сценарий через собранный интерфейс вернул 11 карточек Москвы (включая Samra, «Продуктовая база №1» и отдельные филиалы METRO). Точное число результатов может меняться вместе с каталогом. Ключ проверен на отсутствие в frontend-сборке и backend-логах после живого поиска. Контакты в проверенной живой выдаче API не предоставил.

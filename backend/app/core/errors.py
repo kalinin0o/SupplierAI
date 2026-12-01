@@ -4,6 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
+from app.integrations.two_gis import TwoGISError
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +17,11 @@ def error_response(request: Request, status: int, code: str, message: str, heade
 
 
 def register_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(TwoGISError)
+    async def two_gis_error(request: Request, exc: TwoGISError):
+        headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
+        return error_response(request, exc.status, exc.code, exc.message, headers)
+
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):
         return error_response(request, exc.status_code, "http_error", str(exc.detail), exc.headers)

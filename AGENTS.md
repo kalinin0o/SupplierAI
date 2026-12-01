@@ -7,7 +7,12 @@
 - `models/` and `db/` own persistence. One async session per request/task; explicit transaction boundaries; schema changes only via reviewed Alembic migrations. Never run create_all at application startup.
 - Do not invent supplier data in production APIs or present fixtures as real search results. Fixtures belong only in tests.
 - Never hardcode secrets, commit `.env`, or log credentials, request bodies, raw external payloads or sensitive URL parameters. Use environment configuration and sanitized structured logs.
-- Stage 1 does not implement search, scraping, LLM, ranking or authentication. Placeholder modules document boundaries; do not invent unused generic repositories, provider frameworks or speculative contracts.
+- MVP search uses only official 2GIS Places API v3.0, city_id=4504222397630173, type=branch. Keep four query categories; no LLM, RAG, website scraping, price-list imports or new services.
+- 2GIS_API_KEY stays on backend as SecretStr. Never log HTTP URLs or provider error messages that may echo keys; suppress httpx/httpcore logs. Never put secrets in VITE_* variables, frontend bundles or API responses.
+- Budget: at most three API calls per search (including one possible contact-permission fallback), page 1 only, page_size=10, bounded results and timeouts. Respect HTTP status AND meta.code and Retry-After. Deduplicate only by branch ID, keeping different branches of the same network.
+- Relevance means query fit and card completeness, never reliability or stock. Show source rubrics and only source-supported store types. Hypermarket wholesale terms and unconfirmed product categories require explicit labels. Never invent prices, delivery, stock or minimum orders.
+- Do not store or cache the 2GIS catalogue in PostgreSQL, files or between requests without reviewing the applicable licence. Only transient request processing is implemented.
+- All automated search tests use mock HTTP. Run live smoke checks separately and sparingly; report source failures honestly.
 - No Redis, Celery, LangGraph, Qdrant or Kubernetes without a concrete approved need.
 - Add meaningful tests for behavior, validation and error paths. No real external APIs in tests. Database integration tests use an explicit dedicated TEST_DATABASE_URL and skip when unavailable.
 - Run targeted checks during changes; run pytest, TypeScript typecheck, frontend build and Compose validation once at the end when available. Report skipped checks honestly.

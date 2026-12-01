@@ -7,6 +7,7 @@ RUN pip install '.[test]' && useradd --create-home appuser
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY tests ./tests
+COPY scripts ./scripts
 USER appuser
 EXPOSE 8000
 CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

@@ -1,4 +1,5 @@
 import logging
+import httpx
 from contextlib import asynccontextmanager
 from time import perf_counter
 from uuid import uuid4
@@ -11,6 +12,8 @@ from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.db.session import create_database
+from app.integrations.two_gis import TwoGISAdapter
+from app.services.supplier import SupplierService
 
 
 def create_app(settings: Settings | None = None) -> CORSMiddleware:
@@ -22,7 +25,10 @@ def create_app(settings: Settings | None = None) -> CORSMiddleware:
         engine, factory = create_database(settings)
         app.state.session_factory = factory
         try:
-            yield
+            async with httpx.AsyncClient(timeout=httpx.Timeout(settings.two_gis_timeout, connect=4),
+                                         follow_redirects=False, limits=httpx.Limits(max_connections=2)) as client:
+                app.state.supplier_service = SupplierService(TwoGISAdapter(client, settings.two_gis_api_key), settings.supplier_result_limit)
+                yield
         finally:
             await engine.dispose()
 
